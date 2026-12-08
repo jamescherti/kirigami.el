@@ -1294,48 +1294,94 @@ cursor."
         (show-all)
       (kirigami--outline-ensure-window-start-heading-visible)))))
 
+(defun kirigami--outline-indent-has-subtree-p ()
+  "Return non-nil if the current heading has an indented descendant."
+  (when (and (fboundp 'outline-back-to-heading)
+             (fboundp 'outline-indent-level)
+             (fboundp 'outline-indent--ignore-line-p))
+    (save-excursion
+      (outline-back-to-heading)
+      (let ((initial-level (outline-indent-level)))
+        (catch 'done
+          (while t
+            (let ((line-start (line-beginning-position)))
+              (forward-line 1)
+              ;; Stop if forward-line could not move to another line.
+              (when (= line-start (line-beginning-position))
+                (throw 'done nil)))
+            ;; Ignore blank lines, comments, and multiline string internals.
+            (unless (outline-indent--ignore-line-p)
+              ;; The first meaningful line determines whether this heading
+              ;; has a descendant.
+              (throw 'done
+                     (> (outline-indent-level) initial-level))))
+          nil)))))
+
+(defvar outline-indent-minor-mode)
+
 (defun kirigami--enhanced-outline-close-all ()
   "Close all `outline' folds and ensure the first heading remains visible."
   (cond
-   ((or (fboundp 'hide-sublevels)
-        (fboundp 'outline-hide-sublevels))
-    (if (and kirigami-enhance-outline
-             kirigami-enhance-outline-close-all)
-        (when (and (fboundp 'outline-on-heading-p)
-                   (fboundp 'outline-next-heading)
-                   (boundp 'outline-level))
-          ;; When `kirigami-enhance-outline' is non-nil
-          (unwind-protect
-              ;; TODO send a patch to Emacs
-              ;; In modes like markdown-mode, it is common for a document to
-              ;; start with a deeply nested heading (e.g., ###) without any
-              ;; parent # or ## headings present. The standard
-              ;; outline-hide-sublevels command often fails to collapse the
-              ;; buffer correctly in these cases if it defaults to a level that
-              ;; does not exist or treats level 0 incorrectly.
-              (save-excursion
-                (goto-char (point-min))
+   ((and (bound-and-true-p outline-indent-minor-mode)
+         (fboundp 'outline-show-all)
+         (fboundp 'outline-previous-heading)
+         (fboundp 'outline-hide-subtree))
+    (let ((kirigami-enhance-outline t)
+          (outline-indent-minor-mode nil))
+      ;; Start with a fully visible buffer so existing folds do not interfere
+      ;; with the backward traversal.
+      (outline-show-all)
 
-                ;; Handle preamble (if the file doesn't start with a heading)
-                (unless (outline-on-heading-p)
-                  (outline-next-heading))
+      ;; Process headings from bottom to top. This lets child folds be closed
+      ;; before their parent folds.
+      (save-excursion
+        (goto-char (point-max))
+        (while (outline-previous-heading)
+          (when (kirigami--outline-indent-has-subtree-p)
+            (outline-hide-subtree))))
 
-                (let* ((first-level (if (outline-on-heading-p)
-                                        (funcall outline-level)
-                                      1))
-                       (target-level (if (numberp first-level) first-level 1)))
-                  (cond
-                   ((fboundp 'outline-hide-sublevels)
-                    (outline-hide-sublevels target-level))
-                   ((fboundp 'hide-sublevels)
-                    (hide-sublevels target-level)))))
-            (kirigami--outline-ensure-window-start-heading-visible)))
-      ;; When `kirigami-enhance-outline' or `kirigami-enhance-outline-close-all' is nil
-      (cond
-       ((fboundp 'outline-hide-sublevels)
-        (outline-hide-sublevels 1))
-       ((fboundp 'hide-sublevels)
-        (hide-sublevels 1)))))))
+      ;; Preserve Kirigami's window-start adjustment.
+      (when (fboundp
+             'kirigami--outline-ensure-window-start-heading-visible)
+        (kirigami--outline-ensure-window-start-heading-visible))))
+
+   ((and kirigami-enhance-outline
+         kirigami-enhance-outline-close-all)
+    (when (and (fboundp 'outline-on-heading-p)
+               (fboundp 'outline-next-heading)
+               (boundp 'outline-level))
+      ;; When `kirigami-enhance-outline' is non-nil
+      (unwind-protect
+          ;; TODO send a patch to Emacs
+          ;; In modes like markdown-mode, it is common for a document to
+          ;; start with a deeply nested heading (e.g., ###) without any
+          ;; parent # or ## headings present. The standard
+          ;; outline-hide-sublevels command often fails to collapse the
+          ;; buffer correctly in these cases if it defaults to a level that
+          ;; does not exist or treats level 0 incorrectly.
+          (save-excursion
+            (goto-char (point-min))
+
+            ;; Handle preamble (if the file doesn't start with a heading)
+            (unless (outline-on-heading-p)
+              (outline-next-heading))
+
+            (let* ((first-level (if (outline-on-heading-p)
+                                    (funcall outline-level)
+                                  1))
+                   (target-level (if (numberp first-level) first-level 1)))
+              (cond
+               ((fboundp 'outline-hide-sublevels)
+                (outline-hide-sublevels target-level))
+               ((fboundp 'hide-sublevels)
+                (hide-sublevels target-level)))))
+        (kirigami--outline-ensure-window-start-heading-visible))))
+
+   ((fboundp 'outline-hide-sublevels)
+    (outline-hide-sublevels 1))
+
+   ((fboundp 'hide-sublevels)
+    (hide-sublevels 1))))
 
 ;;; Functions: ibuffer
 
