@@ -103,6 +103,24 @@ layout issues where buffers begin with deeply nested headings (such as
 `###' in `markdown-mode' without a preceding `#' or `##'), which the default
 level 1 call leaves visible along with their content.")
 
+(defcustom kirigami-make-window-start-visible nil
+  "Non-nil to ensure the window start is visible after folding.
+
+Setting this to non-nil prevents folding commands from leaving `window-start'
+inside invisible text, which can cause partially displayed lines. This can
+happen when closing all folds or recursively closing all folds under point with
+`outline-mode', `outline-minor-mode', `treesit-fold', or
+Hideshow (`hs-minor-mode').
+
+NOTE: Use `kirigami-make-window-start-visible' instead of the built-in
+`make-window-start-visible' variable. Enabling the built-in
+`make-window-start-visible' variable globally or buffer-locally can cause
+unwanted window jumps while scrolling. The main benefit of
+`kirigami-make-window-start-visible' over the built-in variable is that it
+ensures the window start is visible only when necessary."
+  :type 'boolean
+  :group 'kirigami)
+
 (defcustom kirigami-preserve-visual-position nil
   "When non-nil, maintain the vertical position of the cursor during folding.
 This prevents the window from jumping or re-centering when headings are expanded
@@ -444,6 +462,30 @@ The return values of functions in this hook are ignored.")
 
 ;;; Internal functions
 
+(defun kirigami--make-window-start-visible (window buffer)
+  "Ensure `window-start' is visible in WINDOW.
+Do nothing unless WINDOW still displays BUFFER."
+  (when (and (window-live-p window)
+             (buffer-live-p buffer)
+             (eq (window-buffer window) buffer))
+    (with-current-buffer buffer
+      (when (and kirigami-make-window-start-visible
+                 (not (bound-and-true-p make-window-start-visible)))
+        (let ((make-window-start-visible t))
+          ;; Mark the target window for a full update.
+          (force-window-update window)
+          ;; Attempt a forced redisplay immediately.
+          (redisplay t))))))
+
+(defun kirigami--schedule-window-start-visible (window)
+  "Schedule a visibility update for WINDOW."
+  (when (and kirigami-make-window-start-visible
+             (window-live-p window))
+    (let ((buffer (window-buffer window)))
+      (run-with-timer 0 nil
+                      #'kirigami--make-window-start-visible
+                      window buffer))))
+
 (defalias 'kirigami--pos-bol
   (if (fboundp 'pos-bol) #'pos-bol #'line-beginning-position))
 
@@ -600,7 +642,8 @@ without unhandled errors.
 Returns the result of the folding function, or nil if the operation
 was blocked or failed."
   (save-match-data
-    (when (run-hook-with-args-until-failure 'kirigami-pre-action-predicates action)
+    (when (run-hook-with-args-until-failure 'kirigami-pre-action-predicates
+                                            action)
       (let ((fn (kirigami-fold--action-get-func list action ignore-errors)))
         (when fn
           (let ((result (with-demoted-errors "Error: %S" (funcall fn))))
@@ -638,6 +681,8 @@ This fixes an issue in `outline-mode', `outline-minor-mode', `org-mode',
 `markdown-mode', `outline-indent-minor-mode'... where folding a subtree that is
 partially scrolled off-screen causes the heading to disappear."
   (when (and kirigami-enhance-outline
+             ;; `kirigami-make-window-start-visible' replaces this function
+             (not kirigami-make-window-start-visible)
              (fboundp 'outline-on-heading-p)
              (fboundp 'outline-invisible-p)
              (fboundp 'outline-back-to-heading)
@@ -814,7 +859,10 @@ Return non-nil if an element was handled."
                      (beginning-of-line)
                      (looking-at-p org-babel-result-regexp))
                    (save-excursion
-                     (let ((results-pt (re-search-backward org-babel-result-regexp search-bound t)))
+                     (let ((results-pt (re-search-backward
+                                        org-babel-result-regexp
+                                        search-bound
+                                        t)))
                        (and results-pt
                             ;; Delegate strict boundary parsing to the official
                             ;; API
@@ -825,12 +873,16 @@ Return non-nil if an element was handled."
             (progn
               (when (memq action '(:close :toggle))
                 (let ((case-fold-search t))
-                  (unless (save-excursion (beginning-of-line) (looking-at-p org-babel-result-regexp))
-                    (let ((results-pt (save-excursion (re-search-backward org-babel-result-regexp search-bound t))))
+                  (unless (save-excursion (beginning-of-line)
+                                          (looking-at-p org-babel-result-regexp))
+                    (let ((results-pt (save-excursion
+                                        (re-search-backward org-babel-result-regexp
+                                                            search-bound t))))
                       (when results-pt (goto-char results-pt))))))
 
-              ;; Bubble up to the heading if the results block is already closed.
-              ;; We step into the result body to reliably detect the invisible text property.
+              ;; Bubble up to the heading if the results block is already
+              ;; closed. We step into the result body to reliably detect the
+              ;; invisible text property.
               (if (and (eq action :close)
                        (save-excursion
                          (forward-line 1)
@@ -845,7 +897,8 @@ Return non-nil if an element was handled."
        ((and drawer-elem
              (fboundp 'org-element-post-affiliated)
              (fboundp 'org-element-end)
-             ;; Strictly inside the drawer: from :DRAWER: to :END: (inclusive), ignoring post-blank.
+             ;; Strictly inside the drawer: from :DRAWER: to :END: (inclusive),
+             ;; ignoring post-blank.
              (>= (point) (save-excursion
                            (goto-char (org-element-post-affiliated drawer-elem))
                            (kirigami--pos-bol)))
@@ -1164,17 +1217,26 @@ cursor."
                  (set-window-start ,window ,orig-start t)
                (let ((,start-pos (save-excursion
                                    (vertical-motion 0)
-                                   (vertical-motion (- ,lines-before-cursor) ,window)
+                                   (vertical-motion (- ,lines-before-cursor)
+                                                    ,window)
                                    (vertical-motion 0)
                                    (point))))
                  (set-window-start ,window ,start-pos t)))))))))
 
-(defun kirigami--reset-hscroll-if-blank ()
-  "Reset horizontal scroll to 0 if the current line is off-screen."
-  (when (> (window-hscroll) 0)
-    (let ((line-length (- (kirigami--pos-eol) (kirigami--pos-bol))))
-      (when (< line-length (window-hscroll))
-        (set-window-hscroll nil 0)))))
+(defun kirigami--reset-hscroll-if-off-screen (&optional window)
+  "Reset WINDOW's horizontal scroll to 0 if its current line is off-screen.
+WINDOW defaults to the selected window."
+  (let ((target-window (or window (selected-window))))
+    (when (window-live-p target-window)
+      (with-current-buffer (window-buffer target-window)
+        (let ((horizontal-scroll (window-hscroll target-window)))
+          (when (> horizontal-scroll 0)
+            (let ((line-end-column (save-excursion
+                                     (goto-char (window-point target-window))
+                                     (end-of-line)
+                                     (current-column))))
+              (when (<= line-end-column horizontal-scroll)
+                (set-window-hscroll target-window 0)))))))))
 
 (defmacro kirigami--save-window-scroll (&rest body)
   "Execute BODY while preserving the horizontal and vertical scroll."
@@ -1493,7 +1555,7 @@ cursor."
     (save-excursion
       (kirigami-close-folds))
     (kirigami-open-fold))
-  (kirigami--reset-hscroll-if-blank))
+  (kirigami--reset-hscroll-if-off-screen))
 
 ;;;###autoload
 (defun kirigami-open-fold ()
@@ -1524,26 +1586,38 @@ See also `kirigami-close-folds'."
   "Close fold at point.
 See also `kirigami-open-fold'."
   (interactive)
-  (kirigami--with-visual-position
-    (kirigami-fold-action kirigami-fold-list :close))
-  (kirigami--reset-hscroll-if-blank))
+  (let ((window (selected-window)))
+    (kirigami--with-visual-position
+      (kirigami-fold-action kirigami-fold-list :close))
+
+    (kirigami--reset-hscroll-if-off-screen window)
+
+    (kirigami--schedule-window-start-visible window)))
 
 ;;;###autoload
 (defun kirigami-toggle-fold ()
   "Open or close a fold under point.
 See also `kirigami-open-fold' and `kirigami-close-fold'."
   (interactive)
-  (kirigami--with-visual-position
-    (kirigami-fold-action kirigami-fold-list :toggle))
-  (kirigami--reset-hscroll-if-blank))
+  (let ((window (selected-window)))
+    (kirigami--with-visual-position
+      (kirigami-fold-action kirigami-fold-list :toggle))
+
+    (kirigami--reset-hscroll-if-off-screen window)
+
+    (kirigami--schedule-window-start-visible window)))
 
 ;;;###autoload
 (defun kirigami-close-folds ()
   "Close all folds."
   (interactive)
-  (kirigami--with-visual-position
-    (kirigami-fold-action kirigami-fold-list :close-all))
-  (set-window-hscroll nil 0))
+  (let ((window (selected-window)))
+    (kirigami--with-visual-position
+      (kirigami-fold-action kirigami-fold-list :close-all))
+
+    (set-window-hscroll window 0)
+
+    (kirigami--schedule-window-start-visible window)))
 
 ;;; Provide
 
