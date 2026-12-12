@@ -462,6 +462,8 @@ The return values of functions in this hook are ignored.")
 
 ;;; Internal functions
 
+(defvar make-window-start-visible)
+
 (defun kirigami--make-window-start-visible (window buffer)
   "Ensure `window-start' is visible in WINDOW.
 Do nothing unless WINDOW still displays BUFFER."
