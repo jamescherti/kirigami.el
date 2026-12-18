@@ -1358,33 +1358,6 @@ WINDOW defaults to the selected window."
         (show-all)
       (kirigami--outline-ensure-window-start-heading-visible)))))
 
-;; TODO remove
-;; (defun kirigami--outline-indent-has-subtree-p ()
-;;   "Return non-nil if the current heading has an indented descendant."
-;;   (when (and (fboundp 'outline-back-to-heading)
-;;              (fboundp 'outline-indent-level)
-;;              (fboundp 'outline-indent--ignore-line-p))
-;;     (save-excursion
-;;       (condition-case nil
-;;           (progn
-;;             (outline-back-to-heading t)
-;;             (let ((initial-level (outline-indent-level)))
-;;               (catch 'done
-;;                 (while t
-;;                   (let ((line-start (line-beginning-position)))
-;;                     (forward-line 1)
-;;                     ;; Stop if forward-line could not move to another line.
-;;                     (when (= line-start (line-beginning-position))
-;;                       (throw 'done nil)))
-;;                   ;; Ignore blank lines, comments, and multiline string internals.
-;;                   (unless (outline-indent--ignore-line-p)
-;;                     ;; The first meaningful line determines whether this heading
-;;                     ;; has a descendant.
-;;                     (throw 'done
-;;                            (> (outline-indent-level) initial-level))))
-;;                 nil)))
-;;         (outline-before-first-heading nil)))))
-
 (defvar outline-indent-minor-mode)
 
 (defun kirigami--enhanced-outline-close-all ()
