@@ -1542,16 +1542,16 @@ WINDOW defaults to the selected window."
   "Open fold at point.
 See also `kirigami-close-fold'."
   (interactive)
-  ;; TODO: Fix kirigami--with-visual-position and use it here
-  (kirigami-fold-action kirigami-fold-list :open))
+  (kirigami--with-visual-position
+    (kirigami-fold-action kirigami-fold-list :open)))
 
 ;;;###autoload
 (defun kirigami-open-fold-rec ()
   "Open fold at point recursively.
 See also `kirigami-open-fold' and `kirigami-close-fold'."
   (interactive)
-  ;; TODO: Fix kirigami--with-visual-position and use it here
-  (kirigami-fold-action kirigami-fold-list :open-rec))
+  (kirigami--with-visual-position
+    (kirigami-fold-action kirigami-fold-list :open-rec)))
 
 ;;;###autoload
 (defun kirigami-open-folds ()
@@ -1568,11 +1568,9 @@ See also `kirigami-open-fold'."
   (interactive)
   (let ((window (selected-window)))
     (kirigami--with-visual-position
-      (kirigami-fold-action kirigami-fold-list :close))
-
-    (kirigami--reset-hscroll-if-off-screen window)
-
-    (kirigami--schedule-window-start-visible window)))
+      (kirigami-fold-action kirigami-fold-list :close)
+      (kirigami--reset-hscroll-if-off-screen window)
+      (kirigami--schedule-window-start-visible window))))
 
 ;;;###autoload
 (defun kirigami-toggle-fold ()
@@ -1581,11 +1579,9 @@ See also `kirigami-open-fold' and `kirigami-close-fold'."
   (interactive)
   (let ((window (selected-window)))
     (kirigami--with-visual-position
-      (kirigami-fold-action kirigami-fold-list :toggle))
-
-    (kirigami--reset-hscroll-if-off-screen window)
-
-    (kirigami--schedule-window-start-visible window)))
+      (kirigami-fold-action kirigami-fold-list :toggle)
+      (kirigami--reset-hscroll-if-off-screen window)
+      (kirigami--schedule-window-start-visible window))))
 
 ;;;###autoload
 (defun kirigami-close-folds ()
@@ -1593,11 +1589,9 @@ See also `kirigami-open-fold' and `kirigami-close-fold'."
   (interactive)
   (let ((window (selected-window)))
     (kirigami--with-visual-position
-      (kirigami-fold-action kirigami-fold-list :close-all))
-
-    (set-window-hscroll window 0)
-
-    (kirigami--schedule-window-start-visible window)))
+      (kirigami-fold-action kirigami-fold-list :close-all)
+      (set-window-hscroll window 0)
+      (kirigami--schedule-window-start-visible window))))
 
 ;;; Provide
 
